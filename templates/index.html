@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ "All requests" if page == "list" else "New request" }} | ScreenWish</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+  <script src="{{ url_for('static', filename='dates.js') }}" defer></script>
+</head>
+<body>
+  {% macro type_select(selected) %}
+    <label>Type
+      <select name="kind">
+        {% for value, label in kinds.items() %}
+          <option value="{{ value }}"{% if value == selected %} selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+      </select>
+    </label>
+  {% endmacro %}
+  {% macro artwork(poster, kind) %}
+    <div class="artwork" aria-hidden="true">
+      <span class="poster-symbol">{{ "▣" if kind == "series" else "▷" }}</span>
+      {% if poster %}<img src="{{ poster }}" alt="" loading="lazy" referrerpolicy="no-referrer">{% endif %}
+    </div>
+  {% endmacro %}
+  <header class="topbar">
+    <div class="wrap header-inner">
+      <a class="brand" href="{{ url_for('home') }}"><span class="brand-icon" aria-hidden="true">✦</span><span>Screen<span class="brand-accent">Wish</span></span></a>
+      <nav aria-label="Main navigation">
+        <a href="{{ url_for('home') }}"{% if page == "new" %} aria-current="page"{% endif %}>New request</a>
+        <a href="{{ url_for('requests_list') }}"{% if page == "list" %} aria-current="page"{% endif %}>All requests</a>
+      </nav>
+    </div>
+  </header>
+  <main class="wrap">
+    {% if page == "new" %}
+      <header class="hero">
+        <div class="hero-copy">
+          <h1>What should<br> we <em>watch?</em></h1>
+          <p class="intro">Request a movie or TV show for the family.</p>
+        </div>
+        <div class="hero-art" aria-hidden="true"><span class="hero-screen"><span></span></span></div>
+      </header>
+      {% if config.OMDB_API_KEY %}
+        <section class="panel" aria-labelledby="search-heading">
+          <h2 id="search-heading">Find a title</h2>
+          <form class="fields" action="{{ url_for('search') }}" method="get" role="search">
+            <label class="grow">Title <input name="title" maxlength="200" value="{{ title | default('') }}" placeholder="Search movies or TV shows" required></label>
+            {{ type_select(kind) }}
+            <button>Search</button>
+          </form>
+          {% if search_error %}<p class="notice" role="status">{{ search_error }}</p>{% endif %}
+        </section>
+      {% elif search_error %}
+        <p class="notice" role="status">{{ search_error }}</p>
+      {% endif %}
+      {% if results %}
+        <section aria-labelledby="results-heading">
+          <h2 id="results-heading">Search results</h2>
+          <ul class="cards" role="list">
+            {% for item in results %}
+              <li class="panel card">
+                {{ artwork(item.poster, kind) }}
+                <div class="details">
+                  <h3>{{ item.Title }}</h3>
+                  <p class="meta">{{ kinds[kind] }} · {{ item.Year }}</p>
+                  <form class="fields" action="{{ url_for('add_request') }}" method="post">
+                    <input type="hidden" name="title" value="{{ item.Title }}">
+                    <input type="hidden" name="kind" value="{{ kind }}">
+                    <input type="hidden" name="imdb_id" value="{{ item.imdbID }}">
+                    <label class="grow">Your name <input name="requester" maxlength="80" autocomplete="nickname" required></label>
+                    <button aria-label="Request {{ item.Title }}">Request</button>
+                  </form>
+                </div>
+              </li>
+            {% endfor %}
+          </ul>
+        </section>
+      {% endif %}
+      <section class="panel manual-panel" aria-labelledby="manual-heading">
+        <h2 id="manual-heading">Add a request manually</h2>
+        {% if form_error %}<p class="notice error" role="alert">{{ form_error }}</p>{% endif %}
+        <form action="{{ url_for('add_request') }}" method="post">
+          <div class="fields">
+            <label class="grow">Title <input name="title" maxlength="200" value="{{ title | default('') }}" placeholder="Movie or TV show title" required></label>
+            {{ type_select(kind) }}
+            <label class="grow">Your name <input name="requester" maxlength="80" value="{{ requester | default('') }}" autocomplete="nickname" required></label>
+          </div>
+          <button class="submit">Add request</button>
+        </form>
+      </section>
+    {% else %}
+      <header class="list-heading">
+        <div>
+          <h1>All requests</h1>
+          <p class="intro">See what the family wants to watch.</p>
+        </div>
+        {% if items %}<span class="request-count">{{ items | length }} {{ "request" if items | length == 1 else "requests" }}</span>{% endif %}
+      </header>
+      {% if added %}<p class="notice" role="status">Request added.</p>{% endif %}
+      {% if items %}
+        <ul class="cards request-cards" role="list">
+          {% for item in items %}
+            <li class="panel card{% if item.completed %} is-complete{% endif %}">
+              {{ artwork(item.poster, item.kind) }}
+              <div class="details">
+                <h2>{{ item.title }}</h2>
+                <p class="meta">{{ kinds[item.kind] }}{% if item.year %} · {{ item.year }}{% endif %}
+                  {% if item.imdb_id %}<a class="rating" href="https://www.imdb.com/title/{{ item.imdb_id }}/">IMDb{% if item.rating %} {{ item.rating }}/10{% endif %}</a>{% endif %}
+                </p>
+                <p>Requested by <strong>{{ item.requester }}</strong><br>
+                  <time datetime="{{ item.requested_at }}">{{ item.requested_at[:10] }} at {{ item.requested_at[11:16] }} UTC</time>
+                </p>
+                {% if item.completed %}
+                  <p class="completed"><span aria-hidden="true">✓</span> Completed</p>
+                {% endif %}
+                <div class="request-actions">
+                  <form action="{{ url_for('update_completion', item_id=item.id) }}" method="post">
+                    <input type="hidden" name="requested_at" value="{{ item.requested_at }}">
+                    <input type="hidden" name="completed" value="{{ 0 if item.completed else 1 }}">
+                    <button class="secondary">{{ "Reopen request" if item.completed else "Mark complete" }}</button>
+                  </form>
+                  <form action="{{ url_for('delete_request', item_id=item.id) }}" method="post" data-confirm-delete>
+                    <input type="hidden" name="requested_at" value="{{ item.requested_at }}">
+                    <button class="secondary danger" aria-label="Delete {{ item.title }}">Delete</button>
+                  </form>
+                </div>
+              </div>
+            </li>
+          {% endfor %}
+        </ul>
+      {% else %}
+        <section class="panel empty-panel">
+          <h2>No requests yet</h2>
+          <a class="button" href="{{ url_for('home') }}">Add the first request</a>
+        </section>
+      {% endif %}
+    {% endif %}
+  </main>
+</body>
+</html>
